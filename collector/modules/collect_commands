@@ -38,6 +38,8 @@ function collect_cmds() {
     "grep -rs . /sys/devices/system/node/ --include=demotion_targets"
     "grep -rs . /sys/devices/system/edac/mc/ --include=ce_count --include=ue_count --include=dimm_label --include=dimm_ce_count --include=dimm_ue_count"
     "grep -rs . /sys/devices/system/cpu/cpufreq/ --include=scaling_governor --include=scaling_driver --include=boost"
+    "grep -rs . /sys/devices/system/cpu/cpu0/cpufreq/ --include=scaling_max_freq --include=cpuinfo_max_freq --include=scaling_available_frequencies"
+    "cpupower frequency-info"
     "grep -rs . /sys/devices/system/cpu/intel_pstate/"
     "grep -rs . /sys/devices/system/cpu/cpu0/cpuidle/ --include=name --include=latency --include=disable"
     "grep -rs . /sys/class/powercap/ --include=constraint_0_power_limit_uw --include=constraint_0_max_power_uw --include=name"

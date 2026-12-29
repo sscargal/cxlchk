@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# set -x
+# Prevent repeated sourcing
+if [ -n "${_MODULE_CHECK_CPU_MAX_FREQUENCY_}" ]; then
+  return
+fi
+_MODULE_CHECK_CPU_MAX_FREQUENCY_="Loaded"
+
+# Compare the OS-visible maximum CPU frequency (scaling_max_freq) against the
+# hardware-advertised ceiling (cpuinfo_max_freq). A large gap means the CPU
+# cannot reach its advertised turbo frequency, usually because Core Performance
+# Boost / turbo is disabled in BIOS (not fixable from the running OS).
+function linux_cpu_max_frequency() {
+  local FNAME=$1        # File name to process
+  local CPOWER=$2       # Optional cpupower frequency-info output
+  local scaling_max=""  # Highest scaling_max_freq in kHz
+  local hw_max=""       # Highest cpuinfo_max_freq in kHz
+
+  if [[ ! -f ${FNAME} ]] ; then
+    rule_result SKIPPED "Could not process '${FNAME}'. File not found"
+    return
+  fi
+
+  scaling_max=$(${AWK} -F: '/scaling_max_freq:/ {print $NF}' "${FNAME}" | ${GREP} -E '^[0-9]+$' | sort -n | tail -1)
+  hw_max=$(${AWK} -F: '/cpuinfo_max_freq:/ {print $NF}' "${FNAME}" | ${GREP} -E '^[0-9]+$' | sort -n | tail -1)
+
+  if [[ -z ${scaling_max} || -z ${hw_max} ]]; then
+    rule_result SKIPPED "Failed to process '${FNAME}'. Missing scaling_max_freq or cpuinfo_max_freq values"
+    return
+  fi
+
+  local ratio
+  ratio=$(${AWK} -v s="${scaling_max}" -v h="${hw_max}" 'BEGIN {printf "%.3f", (h > 0 ? s / h : 1)}')
+
+  local scaling_ghz hw_ghz
+  scaling_ghz=$(${AWK} -v f="${scaling_max}" 'BEGIN {printf "%.2f", f / 1000000}')
+  hw_ghz=$(${AWK} -v f="${hw_max}" 'BEGIN {printf "%.2f", f / 1000000}')
+
+  local boost_note=""
+  if [[ -f ${CPOWER} ]] ; then
+    if ${GREP} -qi 'Active: no' "${CPOWER}" ; then
+      boost_note=" cpupower also reports boost 'Active: no'."
+    fi
+  fi
+
+  if [[ ${scaling_max} -lt ${hw_max} ]] && ${AWK} -v r="${ratio}" 'BEGIN {exit !(r < 0.90)}' ; then
+    rule_result WARNING "CPU maximum frequency is capped below hardware capability: scaling_max_freq=${scaling_max} kHz (${scaling_ghz} GHz) vs cpuinfo_max_freq=${hw_max} kHz (${hw_ghz} GHz), $(${AWK} -v r="${ratio}" 'BEGIN {printf "%.0f%%", r * 100}') of hardware max.${boost_note} Check BIOS Core Performance Boost / turbo settings and cpupower frequency-info; this cap often cannot be lifted from the running OS and reduces peak CXL memory bandwidth."
+  else
+    rule_result PASSED "CPU maximum frequency is consistent with hardware capability (scaling_max_freq=${scaling_ghz} GHz, cpuinfo_max_freq=${hw_ghz} GHz)."
+  fi
+}
+
+# Call the main function
+linux_cpu_max_frequency \
+  "${OUTPUT_PATH}/grep_-rs_.__sys_devices_system_cpu_cpu0_cpufreq__--include=scaling_max_freq_--include=cpuinfo_max_freq_--include=scaling_available_frequencies" \
+  "${OUTPUT_PATH}/cpupower_frequency-info"
+
+set +x
